@@ -102,23 +102,23 @@
 //! use rsezsp::ezsp::{Command, EzspError, FrameId};
 //! use rsezsp::types::status::SlStatus;
 //!
-//! /// `setRadioPower` — frame id `0x0099`.
-//! struct SetRadioPower {
-//!     dbm: i8,
+//! /// `setRadioChannel` — frame id `0x009a`.
+//! struct SetRadioChannel {
+//!     channel: u8,
 //! }
 //!
-//! impl EzspEncode for SetRadioPower {
+//! impl EzspEncode for SetRadioChannel {
 //!     fn encode(&self, out: &mut Writer) -> Result<(), EzspError> {
-//!         out.u8(self.dbm as u8);
+//!         out.u8(self.channel);
 //!         Ok(())
 //!     }
 //! }
 //!
-//! struct SetRadioPowerResponse {
+//! struct SetRadioChannelResponse {
 //!     status: SlStatus,
 //! }
 //!
-//! impl EzspDecode for SetRadioPowerResponse {
+//! impl EzspDecode for SetRadioChannelResponse {
 //!     fn decode(input: &mut Reader<'_>) -> Result<Self, EzspError> {
 //!         // Applies the version boundary for you: a status is one byte below
 //!         // EZSP 14 and four at or above it.
@@ -126,9 +126,9 @@
 //!     }
 //! }
 //!
-//! impl Command for SetRadioPower {
-//!     type Response = SetRadioPowerResponse;
-//!     const ID: FrameId = FrameId(0x0099);
+//! impl Command for SetRadioChannel {
+//!     type Response = SetRadioChannelResponse;
+//!     const ID: FrameId = FrameId(0x009a);
 //! }
 //! ```
 //!

@@ -66,12 +66,12 @@ pub struct Ncp<T: Transport> {
     /// reproduce the connection to answer that.
     stack_version: u16,
     callbacks: Vec<Callback>,
-    /// The pending command's response parameters, once they arrive.
+    /// The pending command's answer, once it arrives.
     ///
     /// Parked here rather than returned from the read loop because the loop
     /// also handles callbacks and acknowledgements, and threading one
     /// optional result out of it would make every other case carry a `None`.
-    response: Option<Vec<u8>>,
+    response: Option<Answer>,
     /// Whether the bootstrap `version` command has been sent.
     ///
     /// The legacy header may be used exactly once, for the first `version`.
@@ -95,6 +95,14 @@ pub struct Ncp<T: Transport> {
     /// legacy, and callbacks cannot arrive before negotiation -- but encoding
     /// that as an invariant rather than a coincidence costs nothing.
     pending_format: Option<HeaderFormat>,
+    /// Bytes read by [`Self::wait_readable`] and not yet fed through ASH.
+    ///
+    /// Reading and processing are split so that the wait can be cancelled:
+    /// processing writes acknowledgements, and a write abandoned halfway would
+    /// leave a torn frame on the wire. The wait only reads, which is safe to
+    /// abandon, and parks what it got here for the next [`Self::poll`] or
+    /// [`Self::command`] to process.
+    inbox: Vec<u8>,
 }
 
 impl<T: Transport> Ncp<T> {
@@ -122,6 +130,7 @@ impl<T: Transport> Ncp<T> {
             initial_version_sent: false,
             response: None,
             pending_format: None,
+            inbox: Vec::new(),
         };
 
         ncp.reset().await?;
@@ -225,6 +234,8 @@ impl<T: Transport> Ncp<T> {
     pub async fn reset(&mut self) -> Result<(), EzspError> {
         for _ in 0..ash::state::MAX_RESET_ATTEMPTS {
             self.decoder.reset();
+            // Junk from before the reset, like whatever the decoder held.
+            self.inbox.clear();
             let Outbound::Send(rst) = self.ash.begin_reset() else {
                 break;
             };
@@ -256,7 +267,8 @@ impl<T: Transport> Ncp<T> {
     /// # Errors
     ///
     /// [`EzspError::UnsupportedCommand`] when the negotiated version does not
-    /// have it, [`EzspError::Timeout`] naming the command, and
+    /// have it, [`EzspError::InvalidCommand`] when the NCP refuses it,
+    /// [`EzspError::Timeout`] naming the command, and
     /// [`EzspError::NcpReset`] if the NCP resets while it is in flight.
     pub async fn command<C: Command>(&mut self, command: C) -> Result<C::Response, EzspError> {
         if !C::is_available(self.version) {
@@ -312,7 +324,7 @@ impl<T: Transport> Ncp<T> {
 
         // Pumped until the correlator says the answer arrived. Callbacks and
         // stale frames are absorbed on the way, which is the whole point.
-        let mut response: Option<Vec<u8>> = None;
+        let mut response: Option<Answer> = None;
         let outcome = self
             .pump_until(COMMAND_TIMEOUT, |ncp| {
                 response = ncp.take_response();
@@ -320,7 +332,13 @@ impl<T: Transport> Ncp<T> {
             })
             .await;
 
-        if let Some(parameters) = response {
+        if let Some(Answer::Rejected(reason)) = response {
+            return Err(EzspError::InvalidCommand {
+                frame_id: C::ID,
+                reason,
+            });
+        }
+        if let Some(Answer::Parameters(parameters)) = response {
             let mut reader = crate::ezsp::codec::Reader::new(&parameters, self.version);
             let decoded = C::Response::decode(&mut reader)?;
             if !reader.is_empty() {
@@ -349,6 +367,11 @@ impl<T: Transport> Ncp<T> {
     /// Reads for up to `timeout`, returning any callbacks that arrived.
     ///
     /// Returns as soon as the first callback arrives, or empty at the deadline.
+    /// Bytes read by [`Self::wait_readable`] are processed first, so
+    /// `poll(Duration::ZERO)` processes them without waiting for more.
+    ///
+    /// Not cancel safe: processing writes acknowledgements. Use
+    /// [`Self::wait_readable`] to wait in a `select!`.
     ///
     /// This exists because callbacks are the only way the NCP reports anything
     /// it was not asked about -- a device joining, a message being delivered, a
@@ -367,8 +390,39 @@ impl<T: Transport> Ncp<T> {
         Ok(self.take_callbacks())
     }
 
-    /// The pending response's parameters, if it has arrived.
-    fn take_response(&mut self) -> Option<Vec<u8>> {
+    /// Waits until the NCP has sent something, without processing it.
+    ///
+    /// **Cancel safe**, unlike [`Self::poll`] and [`Self::command`], provided
+    /// the transport's [`Transport::read`] is (a tokio `AsyncRead::read` is).
+    /// It only reads, and keeps what it read for the next [`Self::poll`] or
+    /// [`Self::command`], which feed it through ASH, acknowledge it and queue
+    /// its callbacks. That makes it the thing to put in a `select!` next to the
+    /// caller's own work, so an idle connection costs no wake-ups at all:
+    ///
+    /// ```ignore
+    /// tokio::select! {
+    ///     request = requests.recv() => { /* ncp.command(..) */ }
+    ///     ready = ncp.wait_readable() => ready?,
+    /// }
+    /// let callbacks = ncp.poll(Duration::ZERO).await?;
+    /// ```
+    ///
+    /// Returns immediately while unprocessed bytes are waiting.
+    ///
+    /// # Errors
+    ///
+    /// [`EzspError::Transport`] if the transport fails.
+    pub async fn wait_readable(&mut self) -> Result<(), EzspError> {
+        if self.inbox.is_empty() {
+            // The only await: if it is cancelled, nothing was read.
+            // Kept as read, not copied: the inbox only fills while empty.
+            self.inbox = self.transport.read().await.map_err(|e| map_transport(&e))?;
+        }
+        Ok(())
+    }
+
+    /// The pending command's answer, if it has arrived.
+    fn take_response(&mut self) -> Option<Answer> {
         self.response.take()
     }
 
@@ -391,6 +445,13 @@ impl<T: Transport> Ncp<T> {
         loop {
             if done(self) {
                 return Ok(());
+            }
+            // Bytes already read by `wait_readable` come first, deadline or
+            // not: `poll(Duration::ZERO)` is how they get processed.
+            if !self.inbox.is_empty() {
+                let bytes = std::mem::take(&mut self.inbox);
+                self.consume(&bytes).await?;
+                continue;
             }
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
@@ -462,9 +523,13 @@ impl<T: Transport> Ncp<T> {
         };
         match self.correlator.classify(&parsed) {
             Classified::Response { parameters } => {
-                self.response = Some(parameters.to_vec());
+                self.response = Some(Answer::Parameters(parameters.to_vec()));
                 // Nothing is outstanding now, so a frame arriving next is a
                 // callback and must not be parsed as this command's format.
+                self.pending_format = None;
+            }
+            Classified::Rejected { reason } => {
+                self.response = Some(Answer::Rejected(reason));
                 self.pending_format = None;
             }
             Classified::Callback {
@@ -484,6 +549,15 @@ impl<T: Transport> Ncp<T> {
             }
         }
     }
+}
+
+/// How the NCP answered the pending command.
+#[derive(Debug)]
+enum Answer {
+    /// Its response, parameters still encoded.
+    Parameters(Vec<u8>),
+    /// `invalidCommand`, with the NCP's status.
+    Rejected(u8),
 }
 
 /// Maps a transport failure into the EZSP error type.

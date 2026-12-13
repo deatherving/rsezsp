@@ -54,6 +54,10 @@ impl ProtocolVersion {
     /// site says nothing about why it matters.
     pub const WIDER_STATUS: Self = Self(0x0e);
 
+    /// The version from which `gpepIncomingMessageHandler` ends with the received packet's
+    /// information (`sl_zigbee_rx_packet_info_t`; zigbee-herdsman `version < 0x10`).
+    pub const GP_PACKET_INFO: Self = Self(0x10);
+
     /// Wraps a raw version number.
     pub const fn new(raw: u8) -> Self {
         Self(raw)
@@ -69,12 +73,23 @@ impl ProtocolVersion {
         self.0 >= Self::MIN_SUPPORTED.0 && self.0 <= Self::MAX_SUPPORTED.0
     }
 
+    /// Whether `gpepIncomingMessageHandler` carries the packet information.
+    pub const fn has_gp_packet_info(self) -> bool {
+        self.0 >= Self::GP_PACKET_INFO.0
+    }
+
     /// Whether a status field is four bytes rather than one.
     ///
     /// Below EZSP 14 a status is a one-byte `EmberStatus`; at 14 and above it
     /// is a four-byte `sl_status_t`. Since a status is the first field of most
     /// responses, getting this wrong misaligns everything after it.
     pub const fn has_wide_status(self) -> bool {
+        self.0 >= Self::WIDER_STATUS.0
+    }
+
+    /// Whether `sendBroadcast` / `sendMulticast` carry a network alias and sequence number
+    /// (and `sendMulticast` a broadcast address in place of the non-member radius).
+    pub const fn has_send_alias(self) -> bool {
         self.0 >= Self::WIDER_STATUS.0
     }
 

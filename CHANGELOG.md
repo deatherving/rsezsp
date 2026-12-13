@@ -14,6 +14,108 @@ project "implemented" and "seen to work on a device" are different claims.
 
 ## [Unreleased]
 
+EZSP 14 support, the commands and callbacks a coordinator needs on top of
+it, and `Ncp::wait_readable`.
+
+The EZSP 14 fixes come from captures on `EmberZNet` 8.0.2 (EZSP 14, stack
+version `0x8020`). Each has a regression test in
+`tests/hardware_regression_ezsp14.rs` built from the captured frame, or a
+byte-level test where only the layout was known. All of it has since run a
+production network on `EmberZNet` 9.1.1 (EZSP 19): bringup, resume, device
+joins directly and through routers, application traffic both ways and OTA
+updates. "Hardware-confirmed (EZSP 19)" below refers to that network; each
+entry says what has not run on hardware yet.
+
+### Added
+
+- `SlStatus::{EMBER_NETWORK_UP, EMBER_NETWORK_DOWN, EMBER_NOT_JOINED}` and
+  `is_network_up` / `is_network_down` / `is_not_joined`, matching either
+  status width.
+- `leaveNetwork` (`0x0020`, options byte from EZSP 14), `setValue` (`0x00ab`),
+  `clearKeyTable` (`0x00b1`), `setConcentrator` (`0x0010`) and
+  `setSourceRouteDiscoveryMode` (`0x005a`), encoded as `zigbee-herdsman` does.
+  **Hardware-confirmed:** `setValue` on EZSP 13, 14 and 19; `setConcentrator`
+  and `setSourceRouteDiscoveryMode` on EZSP 19. `leaveNetwork` and
+  `clearKeyTable` are not yet verified on hardware.
+- `ConfigId::{SUPPORTED_NETWORKS, TRANSIENT_KEY_TIMEOUT_S}`,
+  `Decision::MESSAGE_TAG_ONLY_IN_CALLBACK`, `ValueId::{STACK_TOKEN_WRITING,
+  EXTENDED_SECURITY_BITMASK, CCA_THRESHOLD, NWK_FRAME_COUNTER,
+  TRANSIENT_DEVICE_TIMEOUT}`, `ConcentratorType`, `SourceRouteDiscoveryMode`
+  and `ExtendedSecurityBitmask`.
+- `FrameId::name` knows every command this crate implements.
+- `Ncp::wait_readable`, a cancel-safe wait for the NCP to send something.
+  It only reads; the next `poll` or `command` processes what it read, so it
+  can sit in a `tokio::select!` and an idle connection costs no wake-ups.
+  `poll(Duration::ZERO)` processes those bytes without waiting.
+  **Hardware-confirmed** on EZSP 19.
+- `setRadioPower` (`0x0099`): transmit power in dBm, as a signed byte.
+  **Hardware-confirmed** on EZSP 19. The "implement a command yourself"
+  example in the README and crate docs now uses `setRadioChannel` instead.
+- `NodeId::NULL` (`0xffff`) and `ProtocolVersion::has_send_alias`.
+- `SlStatus::{BUSY, ALLOCATION_FAILED, ZIGBEE_DELIVERY_FAILED,
+  ZIGBEE_MAX_MESSAGE_LIMIT_REACHED}` and the narrow `EMBER_NO_BUFFERS`,
+  `EMBER_DELIVERY_FAILED`, `EMBER_MAX_MESSAGE_LIMIT_REACHED`,
+  `EMBER_NETWORK_BUSY`, with `is_busy` and `is_max_message_limit_reached`
+  matching either width (`zigbee-herdsman` maps `NETWORK_BUSY` to `BUSY`).
+  For deciding when to retry a send. **Not yet verified on hardware.**
+- `setMulticastTableEntry` (`0x0064`), so the NCP delivers a group's frames
+  to an endpoint (`zigbee-herdsman` registers the Green Power group `0x0b84`
+  on endpoint 242 this way). **Hardware-confirmed** on EZSP 19.
+- `Callback::GpepIncomingMessage` for `gpepIncomingMessageHandler` (`0x00c5`),
+  a Green Power device's frame received by the NCP's Green Power endpoint,
+  with `GpAddress` (by source ID or IEEE address). From EZSP 16
+  (`ProtocolVersion::GP_PACKET_INFO`, `has_gp_packet_info`) the frame ends with
+  the packet information and `last_hop_lqi` is read from it; before, it is the
+  GPD link byte, as in `zigbee-herdsman`. **Not yet verified on hardware**;
+  the callback fuzz target covers it.
+
+### Changed
+
+- `NodeType` (`EmberNodeType`) for `GetNetworkParametersResponse::node_type`
+  and `DeviceUpdate` (`EmberDeviceUpdate`) for the `TrustCenterJoin`
+  callback's `device_update`. Breaking: both fields were `u8`. The join
+  callback's doc no longer calls `0` an unsecured join: `EmberZNet` names it
+  a secured rejoin.
+- **Breaking:** `SendBroadcast` gains `alias` and `nwk_sequence`, and
+  `SendMulticast` gains `broadcast_addr`, `alias` and `nwk_sequence`. From
+  EZSP 14 both commands carry a network alias and sequence number, and
+  `sendMulticast` a broadcast address in place of the non-member radius, as in
+  `zigbee-herdsman`'s `ezspSendBroadcast` / `ezspSendMulticast`. Use
+  `NodeId::NULL` and `0` for a send without an alias. Below EZSP 14 the new
+  fields are not sent; from 14 `nonmember_radius` is not.
+  `sendBroadcast` is **hardware-confirmed** on EZSP 19; `sendMulticast` is not
+  yet.
+
+### Fixed
+
+- `SlStatus::NETWORK_UP`, `NETWORK_DOWN` and `NOT_JOINED` are `0x0015`,
+  `0x0016` and `0x0017` (`sl_status.h`, `zigbee-herdsman`'s `SLStatus`); the
+  `0x0b..` values were `SL_STATUS_ZIGBEE_*`. **Hardware-confirmed (EZSP 14 and
+  19):** `stackStatusHandler` reports `0x0015` after `networkInit`.
+- `incomingMessageHandler` on EZSP 14 decodes the `sl_zigbee_rx_packet_info_t`
+  that replaced last-hop LQI / RSSI / sender / binding / address index. The
+  EZSP 13 layout produced sender `0x0000` and an empty payload for every
+  message. **Hardware-confirmed (EZSP 14 and 19).**
+- `messageSentHandler` on EZSP 14 reads the status first, and accepts an
+  absent message payload. **Hardware-confirmed (EZSP 14 and 19).**
+- `exportKey` on EZSP 14 reads status, key, then the echoed context
+  (`zigbee-herdsman` `ezspExportKey`); the response gains `context`. Before,
+  the status and twelve key bytes were taken as the key. **Hardware-confirmed
+  (EZSP 14 and 19):** the exported key matched the configured one.
+- `SecurityManContext::derived_type` is two bytes (`u16`), making the context
+  18 bytes as in `EmberZNet` and `zigbee-herdsman`. Breaking: the field type
+  changed.
+- `setManufacturerCode` accepts the status `EmberZNet` 8.0.2 sends; the
+  response gains `status: Option<SlStatus>`. **Hardware-confirmed (EZSP 14 and
+  19).** `clearTransientLinkKeys` accepts one likewise (not yet seen on EZSP 14).
+  Breaking: both responses changed from unit structs.
+- A command the NCP refuses with `invalidCommand` (`0x0058`) now fails at once
+  with `EzspError::InvalidCommand { frame_id, reason }` instead of waiting out
+  the timeout. **Breaking** for code matching `Classified` exhaustively: it
+  gains `Classified::Rejected { reason }`, matched on the pending sequence
+  alone, since the frame id is by definition not the command's. Not yet seen
+  on hardware.
+
 ## [0.1.1] — 2026-09-05
 
 No code changes. `0.1.0` recorded a source commit in its `.cargo_vcs_info.json`

@@ -14,8 +14,12 @@ use crate::ezsp::error::EzspError;
 use crate::ezsp::frame::FrameId;
 use crate::ezsp::version::ProtocolVersion;
 use crate::types::aps::ApsFrame;
-use crate::types::network::{Eui64, NodeId};
+use crate::types::network::{DeviceUpdate, Eui64, NodeId};
 use crate::types::status::SlStatus;
+
+mod green_power;
+
+pub use green_power::GpAddress;
 
 /// A decoded callback.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,14 +44,15 @@ pub enum Callback {
     /// one as an arrival resurrects devices that just left.
     ///
     /// Hardware: confirmed (EZSP 13) — a valve joining produced
-    /// `device_update = 0` (standard security, unsecured join).
+    /// `device_update = 0`, which `EmberZNet` and `zigbee-herdsman` name
+    /// [`DeviceUpdate::STANDARD_SECURITY_SECURED_REJOIN`].
     TrustCenterJoin {
         /// The joining device's short address.
         node_id: NodeId,
         /// Its permanent address.
         eui64: Eui64,
         /// What happened: arrival, rejoin, or departure.
-        device_update: u8,
+        device_update: DeviceUpdate,
         /// What the trust centre decided.
         decision: u8,
         /// The parent it joined through.
@@ -99,6 +104,43 @@ pub enum Callback {
         payload: Vec<u8>,
     },
 
+    /// A Green Power device's frame, received by the NCP's Green Power endpoint. Frame id
+    /// `0x00c5`.
+    ///
+    /// Reference: `zigbee-herdsman` `GPEP_INCOMING_MESSAGE_HANDLER`, `readEmberGpAddress`.
+    /// Hardware: not captured.
+    GpepIncomingMessage {
+        /// `EmberGPStatus`
+        status: u8,
+        /// The link quality of the frame (RSSI and LQI).
+        gpd_link: u8,
+        /// The frame's sequence number.
+        sequence_number: u8,
+        /// Who sent it.
+        address: GpAddress,
+        /// `EmberGpSecurityLevel`
+        security_level: u8,
+        /// `EmberGpKeyType`
+        key_type: u8,
+        /// Whether the device commissions itself.
+        auto_commissioning: bool,
+        /// The proxy's bidirectional capability.
+        bidirectional_info: u8,
+        /// The device's security frame counter.
+        frame_counter: u32,
+        /// The GPD command.
+        command_id: u8,
+        /// The frame's MIC.
+        mic: u32,
+        /// The proxy table entry of the device.
+        proxy_table_index: u8,
+        /// The GPD command's payload.
+        payload: Vec<u8>,
+        /// The link quality of the last hop: the packet information's from EZSP 16 on,
+        /// `gpd_link` before (as zigbee-herdsman takes it).
+        last_hop_lqi: u8,
+    },
+
     /// A callback this build does not decode.
     ///
     /// Carried rather than dropped so an unfamiliar firmware can be captured
@@ -132,27 +174,70 @@ impl Callback {
             FrameId::TRUST_CENTER_JOIN_HANDLER => Ok(Self::TrustCenterJoin {
                 node_id: NodeId::decode(&mut input)?,
                 eui64: Eui64::decode(&mut input)?,
-                device_update: input.u8()?,
+                device_update: DeviceUpdate(input.u8()?),
                 decision: input.u8()?,
                 parent_node_id: NodeId::decode(&mut input)?,
             }),
             FrameId::MESSAGE_SENT_HANDLER => {
+                // From EZSP 14 the status comes first (zigbee-herdsman
+                // `MESSAGE_SENT_HANDLER`), and the message contents may be left out.
+                let wide = version.has_wide_message_tag();
+                let leading_status = if wide {
+                    Some(SlStatus(input.u32()?))
+                } else {
+                    None
+                };
                 let message_type = input.u8()?;
                 let index_or_destination = input.u16()?;
                 let aps_frame = ApsFrame::decode(&mut input)?;
                 // The tag width follows the same boundary as the send command
                 // that set it: one byte below EZSP 14, two at or above.
-                let message_tag = if version.has_wide_message_tag() {
+                let message_tag = if wide {
                     input.u16()?
                 } else {
                     u16::from(input.u8()?)
+                };
+                let status = match leading_status {
+                    Some(status) => status,
+                    None => SlStatus::decode(&mut input)?,
+                };
+                let payload = if input.is_empty() {
+                    vec![]
+                } else {
+                    input.length_prefixed()?.to_vec()
                 };
                 Ok(Self::MessageSent {
                     message_type,
                     index_or_destination,
                     aps_frame,
                     message_tag,
-                    status: SlStatus::decode(&mut input)?,
+                    status,
+                    payload,
+                })
+            }
+            FrameId::INCOMING_MESSAGE_HANDLER if version.has_wide_status() => {
+                // EZSP 14 replaced lqi / rssi / sender / binding /
+                // address index with `sl_zigbee_rx_packet_info_t` (zigbee-herdsman
+                // `readEmberRxPacketInfo`): sender, sender EUI64, binding index, address index,
+                // lqi, rssi, timestamp.
+                let message_type = input.u8()?;
+                let aps_frame = ApsFrame::decode(&mut input)?;
+                let sender = NodeId::decode(&mut input)?;
+                let _sender_eui64 = Eui64::decode(&mut input)?;
+                let binding_index = input.u8()?;
+                let address_index = input.u8()?;
+                let last_hop_lqi = input.u8()?;
+                #[allow(clippy::cast_possible_wrap)]
+                let last_hop_rssi = input.u8()? as i8;
+                let _last_hop_timestamp = input.u32()?;
+                Ok(Self::IncomingMessage {
+                    message_type,
+                    aps_frame,
+                    last_hop_lqi,
+                    last_hop_rssi,
+                    sender,
+                    binding_index,
+                    address_index,
                     payload: input.length_prefixed()?.to_vec(),
                 })
             }
@@ -171,6 +256,7 @@ impl Callback {
                 // that byte into the application message.
                 payload: input.length_prefixed()?.to_vec(),
             }),
+            FrameId::GPEP_INCOMING_MESSAGE_HANDLER => Self::decode_gpep(&mut input, version),
             _ => Ok(Self::Unknown {
                 frame_id,
                 parameters: parameters.to_vec(),
@@ -185,6 +271,7 @@ impl Callback {
             Self::TrustCenterJoin { .. } => FrameId::TRUST_CENTER_JOIN_HANDLER,
             Self::IncomingMessage { .. } => FrameId::INCOMING_MESSAGE_HANDLER,
             Self::MessageSent { .. } => FrameId::MESSAGE_SENT_HANDLER,
+            Self::GpepIncomingMessage { .. } => FrameId::GPEP_INCOMING_MESSAGE_HANDLER,
             Self::Unknown { frame_id, .. } => *frame_id,
         }
     }
@@ -232,7 +319,7 @@ mod tests {
             Callback::TrustCenterJoin {
                 node_id: NodeId(25287),
                 eui64: Eui64::new(0xa4c1_3814_2d62_ffff),
-                device_update: 0,
+                device_update: DeviceUpdate::STANDARD_SECURITY_SECURED_REJOIN,
                 decision: 0,
                 parent_node_id: NodeId::COORDINATOR,
             }
@@ -284,12 +371,13 @@ mod tests {
     fn a_message_sent_tag_and_status_widen_together_at_ezsp_fourteen() {
         // Both fields cross the same boundary, and they are adjacent: getting
         // one right and the other wrong misaligns everything after them.
-        let mut wide = vec![0x00, 0x41, 0x3a];
+        // On EZSP 14 the status leads (zigbee-herdsman, `EmberZNet` 8.0.2)
+        let mut wide = vec![0x00, 0x00, 0x00, 0x00]; // four-byte status
+        wide.extend_from_slice(&[0x00, 0x41, 0x3a]);
         wide.extend_from_slice(&[
             0x04, 0x01, 0x06, 0x00, 0x01, 0x01, 0x40, 0x01, 0x00, 0x00, 0xda,
         ]);
         wide.extend_from_slice(&[0x01, 0x00]); // two-byte tag
-        wide.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // four-byte status
         wide.extend_from_slice(&[0x00]); // empty payload
 
         let decoded = Callback::decode(

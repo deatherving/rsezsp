@@ -57,6 +57,9 @@ println!("coordinator {}", response.eui64);
 `Ncp::connect` does the ASH reset handshake and EZSP version negotiation, and
 from then on every field width follows the negotiated version. Callbacks arrive
 out of band — `ncp.poll(timeout)` reads them without issuing a command.
+To wait for them in a `tokio::select!` next to other work, use
+`ncp.wait_readable()`, which is cancel safe, then `ncp.poll(Duration::ZERO)`
+to process what it read.
 
 Try it against your own dongle:
 
@@ -81,17 +84,17 @@ ordinary public trait, not a sealed one. You can implement it **in your own
 crate**, for a command this one has never heard of, and send it today:
 
 ```rust
-/// `setRadioPower` — frame id 0x0099.
-struct SetRadioPower { dbm: i8 }
+/// `setRadioChannel` — frame id 0x009a.
+struct SetRadioChannel { channel: u8 }
 
-impl EzspEncode for SetRadioPower {
+impl EzspEncode for SetRadioChannel {
     fn encode(&self, out: &mut Writer) -> Result<(), EzspError> {
-        out.u8(self.dbm as u8);
+        out.u8(self.channel);
         Ok(())
     }
 }
 
-impl EzspDecode for SetRadioPowerResponse {
+impl EzspDecode for SetRadioChannelResponse {
     fn decode(input: &mut Reader<'_>) -> Result<Self, EzspError> {
         // Applies the version boundary for you: a status is one byte below
         // EZSP 14 and four at or above it.
@@ -99,9 +102,9 @@ impl EzspDecode for SetRadioPowerResponse {
     }
 }
 
-impl Command for SetRadioPower {
-    type Response = SetRadioPowerResponse;
-    const ID: FrameId = FrameId(0x0099);
+impl Command for SetRadioChannel {
+    type Response = SetRadioChannelResponse;
+    const ID: FrameId = FrameId(0x009a);
 }
 ```
 
@@ -194,7 +197,7 @@ keep it true.
 | `getNetworkParameters` | `0x0028` | confirmed |
 | `networkState` | `0x0018` | confirmed |
 | `sendUnicast` | `0x0034` | confirmed |
-| `sendBroadcast` | `0x0036` | not yet |
+| `sendBroadcast` | `0x0036` | confirmed (EZSP 19) |
 | `sendMulticast` | `0x0038` | not yet |
 | `getConfigurationValue` | `0x0052` | confirmed |
 | `setInitialSecurityState` | `0x0068` | not yet |
@@ -205,11 +208,20 @@ keep it true.
 | `setConfigurationValue` | `0x0053` | confirmed |
 | `setPolicy` | `0x0055` | confirmed |
 | `importTransientKey` | `0x0111` | confirmed |
+| `setValue` | `0x00ab` | confirmed |
+| `setConcentrator` | `0x0010` | confirmed (EZSP 19) |
+| `setSourceRouteDiscoveryMode` | `0x005a` | confirmed (EZSP 19) |
+| `leaveNetwork` | `0x0020` | not yet |
+| `clearKeyTable` | `0x00b1` | not yet |
+| `setRadioPower` | `0x0099` | confirmed (EZSP 19) |
+| `setMulticastTableEntry` | `0x0064` | confirmed (EZSP 19) |
 
 ### Callbacks
 
 `stackStatusHandler`, `trustCenterJoinHandler`, `incomingMessageHandler` and
-`messageSentHandler`, all confirmed on hardware. A callback this build does not
+`messageSentHandler`, all confirmed on hardware. `gpepIncomingMessageHandler`
+(`0x00c5`, a Green Power device's frame) is decoded from `zigbee-herdsman`'s
+layout and not yet confirmed on hardware. A callback this build does not
 decode is carried through as `Callback::Unknown` with its bytes intact rather
 than guessed at.
 
@@ -347,8 +359,10 @@ blocking syscall.
 | `addEndpoint`, `setPolicy` | yes | yes | yes |
 | `permitJoining`, `importTransientKey` | yes | yes | yes |
 | `sendUnicast` | yes | yes | yes |
-| `sendBroadcast`, `sendMulticast` | yes | yes | **not yet** |
-| callback decoding, all four | yes | yes | yes |
+| `sendBroadcast` | yes | yes | EZSP 19 |
+| `sendMulticast` | yes | yes | **not yet** |
+| callback decoding, the first four | yes | yes | yes |
+| `gpepIncomingMessageHandler` | yes | yes | **not yet** |
 | device join, commissioning | yes | — | yes |
 | a command reaching a device | yes | — | yes |
 | network parameters, key export | yes | yes | yes |
@@ -358,6 +372,16 @@ blocking syscall.
 
 A row is only marked hardware-confirmed if it ran against the dongle. "The
 tests pass" is not the same claim.
+
+Two newer firmware versions have run since, on EFR32-based coordinators:
+
+- **`EmberZNet` 8.0.2, EZSP 14** (stack version `0x8020`): the frames that
+  changed layout at 14 were captured there, and each is a regression test in
+  `tests/hardware_regression_ezsp14.rs`.
+- **`EmberZNet` 9.1.1, EZSP 19**: a production network (bringup, resume,
+  device joins directly and through routers, application traffic both ways,
+  OTA updates) runs on this crate. The rows marked "(EZSP 19)" in the command
+  table were confirmed there.
 
 ## Protocol references
 
@@ -379,13 +403,15 @@ found. No GPL source was read or copied.
   to learn a joined device's short address from the NCP alone — it has to come
   from a join callback or from the caller. `getChildData` is the missing piece
   and is listed as a first task in `CONTRIBUTING.md`.
-- Broadcast and multicast sends are implemented and unit-tested but have not
-  been exercised against hardware; neither has forming a network, which is
-  deliberately the one operation this crate will not let you do by accident.
-- The `messageSentHandler` and `incomingMessageHandler` field order is
-  confirmed on EZSP 13 only. Field *widths* above 14 follow the boundaries this
-  crate models, but whether those callbacks reorder their fields at 14 has not
-  been verified against either a device or a reference.
+- Multicast sends are implemented and unit-tested but have not been
+  exercised against hardware (broadcast has, on EZSP 19); neither has forming
+  a network, which is deliberately the one operation this crate will not let
+  you do by accident.
+- The `messageSentHandler` and `incomingMessageHandler` layouts are confirmed
+  on EZSP 13, 14 and 19. Both changed at 14 (the status moved first, the
+  last-hop fields became `sl_zigbee_rx_packet_info_t`); EZSP 15 to 18 are
+  assumed to keep the 14 layout, as `zigbee-herdsman` does, but have not been
+  run.
 - One command in flight at a time. EZSP over ASH has a small window and the NCP
   answers in order, so pipelining would buy little and cost certainty about
   which frame answers which command.
@@ -393,10 +419,10 @@ found. No GPL source was read or copied.
   and orphans every joined device if done by mistake.
 - ASH retransmission and the window are unit-tested but have not been provoked
   on hardware; nothing has dropped a frame yet.
-- **Only one dongle and one firmware version have been tested.** Every
-  compatibility claim above rests on a single Sonoff ZBDongle-E running
-  EmberZNet 7.4.4. Reports from other hardware are the most useful thing anyone
-  can send — see `CONTRIBUTING.md`.
+- **Few firmware versions have been tested.** The compatibility claims above
+  rest on a Sonoff ZBDongle-E running EmberZNet 7.4.4, plus EmberZNet 8.0.2
+  (EZSP 14) and 9.1.1 (EZSP 19) where marked. Reports from other hardware are
+  the most useful thing anyone can send — see `CONTRIBUTING.md`.
 - Statuses are carried as raw values rather than mapped between `EmberStatus`
   and `sl_status_t`. `is_ok()` behaves identically either way, which is what
   almost every caller needs, but a caller matching a specific non-zero status
