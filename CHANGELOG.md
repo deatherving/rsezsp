@@ -37,6 +37,11 @@ known. The same code has since run a production network on `EmberZNet` 9.1.1
   TRANSIENT_DEVICE_TIMEOUT}`, `ConcentratorType`, `SourceRouteDiscoveryMode`
   and `ExtendedSecurityBitmask`.
 - `FrameId::name` knows every command this crate implements.
+- `Ncp::wait_readable`, a cancel-safe wait for the NCP to send something.
+  It only reads; the next `poll` or `command` processes what it read, so it
+  can sit in a `tokio::select!` and an idle connection costs no wake-ups.
+  `poll(Duration::ZERO)` processes those bytes without waiting.
+  **Hardware-confirmed** on EZSP 19.
 
 ### Changed
 

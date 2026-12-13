@@ -57,6 +57,9 @@ println!("coordinator {}", response.eui64);
 `Ncp::connect` does the ASH reset handshake and EZSP version negotiation, and
 from then on every field width follows the negotiated version. Callbacks arrive
 out of band — `ncp.poll(timeout)` reads them without issuing a command.
+To wait for them in a `tokio::select!` next to other work, use
+`ncp.wait_readable()`, which is cancel safe, then `ncp.poll(Duration::ZERO)`
+to process what it read.
 
 Try it against your own dongle:
 
