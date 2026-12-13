@@ -46,6 +46,12 @@ known. The same code has since run a production network on `EmberZNet` 9.1.1
   **Hardware-confirmed** on EZSP 19. The "implement a command yourself"
   example in the README and crate docs now uses `setRadioChannel` instead.
 - `NodeId::NULL` (`0xffff`) and `ProtocolVersion::has_send_alias`.
+- `SlStatus::{BUSY, ALLOCATION_FAILED, ZIGBEE_DELIVERY_FAILED,
+  ZIGBEE_MAX_MESSAGE_LIMIT_REACHED}` and the narrow `EMBER_NO_BUFFERS`,
+  `EMBER_DELIVERY_FAILED`, `EMBER_MAX_MESSAGE_LIMIT_REACHED`,
+  `EMBER_NETWORK_BUSY`, with `is_busy` and `is_max_message_limit_reached`
+  matching either width (`zigbee-herdsman` maps `NETWORK_BUSY` to `BUSY`).
+  For deciding when to retry a send. **Not yet verified on hardware.**
 
 ### Changed
 
