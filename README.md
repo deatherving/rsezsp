@@ -84,17 +84,17 @@ ordinary public trait, not a sealed one. You can implement it **in your own
 crate**, for a command this one has never heard of, and send it today:
 
 ```rust
-/// `setRadioPower` — frame id 0x0099.
-struct SetRadioPower { dbm: i8 }
+/// `setRadioChannel` — frame id 0x009a.
+struct SetRadioChannel { channel: u8 }
 
-impl EzspEncode for SetRadioPower {
+impl EzspEncode for SetRadioChannel {
     fn encode(&self, out: &mut Writer) -> Result<(), EzspError> {
-        out.u8(self.dbm as u8);
+        out.u8(self.channel);
         Ok(())
     }
 }
 
-impl EzspDecode for SetRadioPowerResponse {
+impl EzspDecode for SetRadioChannelResponse {
     fn decode(input: &mut Reader<'_>) -> Result<Self, EzspError> {
         // Applies the version boundary for you: a status is one byte below
         // EZSP 14 and four at or above it.
@@ -102,9 +102,9 @@ impl EzspDecode for SetRadioPowerResponse {
     }
 }
 
-impl Command for SetRadioPower {
-    type Response = SetRadioPowerResponse;
-    const ID: FrameId = FrameId(0x0099);
+impl Command for SetRadioChannel {
+    type Response = SetRadioChannelResponse;
+    const ID: FrameId = FrameId(0x009a);
 }
 ```
 
@@ -213,6 +213,7 @@ keep it true.
 | `setSourceRouteDiscoveryMode` | `0x005a` | confirmed (EZSP 19) |
 | `leaveNetwork` | `0x0020` | not yet |
 | `clearKeyTable` | `0x00b1` | not yet |
+| `setRadioPower` | `0x0099` | confirmed (EZSP 19) |
 
 ### Callbacks
 

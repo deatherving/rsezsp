@@ -42,6 +42,9 @@ known. The same code has since run a production network on `EmberZNet` 9.1.1
   can sit in a `tokio::select!` and an idle connection costs no wake-ups.
   `poll(Duration::ZERO)` processes those bytes without waiting.
   **Hardware-confirmed** on EZSP 19.
+- `setRadioPower` (`0x0099`): transmit power in dBm, as a signed byte.
+  **Hardware-confirmed** on EZSP 19. The "implement a command yourself"
+  example in the README and crate docs now uses `setRadioChannel` instead.
 
 ### Changed
 
