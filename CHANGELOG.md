@@ -45,6 +45,7 @@ known. The same code has since run a production network on `EmberZNet` 9.1.1
 - `setRadioPower` (`0x0099`): transmit power in dBm, as a signed byte.
   **Hardware-confirmed** on EZSP 19. The "implement a command yourself"
   example in the README and crate docs now uses `setRadioChannel` instead.
+- `NodeId::NULL` (`0xffff`) and `ProtocolVersion::has_send_alias`.
 
 ### Changed
 
@@ -53,6 +54,15 @@ known. The same code has since run a production network on `EmberZNet` 9.1.1
   callback's `device_update`. Breaking: both fields were `u8`. The join
   callback's doc no longer calls `0` an unsecured join: `EmberZNet` names it
   a secured rejoin.
+- **Breaking:** `SendBroadcast` gains `alias` and `nwk_sequence`, and
+  `SendMulticast` gains `broadcast_addr`, `alias` and `nwk_sequence`. From
+  EZSP 14 both commands carry a network alias and sequence number, and
+  `sendMulticast` a broadcast address in place of the non-member radius, as in
+  `zigbee-herdsman`'s `ezspSendBroadcast` / `ezspSendMulticast`. Use
+  `NodeId::NULL` and `0` for a send without an alias. Below EZSP 14 the new
+  fields are not sent; from 14 `nonmember_radius` is not.
+  `sendBroadcast` is **hardware-confirmed** on EZSP 19; `sendMulticast` is not
+  yet.
 
 ### Fixed
 

@@ -197,7 +197,7 @@ keep it true.
 | `getNetworkParameters` | `0x0028` | confirmed |
 | `networkState` | `0x0018` | confirmed |
 | `sendUnicast` | `0x0034` | confirmed |
-| `sendBroadcast` | `0x0036` | not yet |
+| `sendBroadcast` | `0x0036` | confirmed (EZSP 19) |
 | `sendMulticast` | `0x0038` | not yet |
 | `getConfigurationValue` | `0x0052` | confirmed |
 | `setInitialSecurityState` | `0x0068` | not yet |
@@ -356,7 +356,8 @@ blocking syscall.
 | `addEndpoint`, `setPolicy` | yes | yes | yes |
 | `permitJoining`, `importTransientKey` | yes | yes | yes |
 | `sendUnicast` | yes | yes | yes |
-| `sendBroadcast`, `sendMulticast` | yes | yes | **not yet** |
+| `sendBroadcast` | yes | yes | EZSP 19 |
+| `sendMulticast` | yes | yes | **not yet** |
 | callback decoding, all four | yes | yes | yes |
 | device join, commissioning | yes | — | yes |
 | a command reaching a device | yes | — | yes |
@@ -398,9 +399,10 @@ found. No GPL source was read or copied.
   to learn a joined device's short address from the NCP alone — it has to come
   from a join callback or from the caller. `getChildData` is the missing piece
   and is listed as a first task in `CONTRIBUTING.md`.
-- Broadcast and multicast sends are implemented and unit-tested but have not
-  been exercised against hardware; neither has forming a network, which is
-  deliberately the one operation this crate will not let you do by accident.
+- Multicast sends are implemented and unit-tested but have not been
+  exercised against hardware (broadcast has, on EZSP 19); neither has forming
+  a network, which is deliberately the one operation this crate will not let
+  you do by accident.
 - The `messageSentHandler` and `incomingMessageHandler` layouts are confirmed
   on EZSP 13, 14 and 19. Both changed at 14 (the status moved first, the
   last-hop fields became `sl_zigbee_rx_packet_info_t`); EZSP 15 to 18 are
