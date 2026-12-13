@@ -83,6 +83,9 @@ impl FrameId {
     pub const CLEAR_KEY_TABLE: Self = Self(0x00b1);
     /// `setRadioPower`.
     pub const SET_RADIO_POWER: Self = Self(0x0099);
+    /// `invalidCommand` — the NCP's answer to a command it does not know or
+    /// cannot run now, sent in place of that command's response.
+    pub const INVALID_COMMAND: Self = Self(0x0058);
 
     /// `stackStatusHandler` callback.
     pub const STACK_STATUS_HANDLER: Self = Self(0x0019);
@@ -131,6 +134,7 @@ impl FrameId {
             Self::SET_VALUE => "setValue",
             Self::CLEAR_KEY_TABLE => "clearKeyTable",
             Self::SET_RADIO_POWER => "setRadioPower",
+            Self::INVALID_COMMAND => "invalidCommand",
             Self::STACK_STATUS_HANDLER => "stackStatusHandler",
             Self::MESSAGE_SENT_HANDLER => "messageSentHandler",
             Self::INCOMING_MESSAGE_HANDLER => "incomingMessageHandler",

@@ -93,6 +93,12 @@ known. The same code has since run a production network on `EmberZNet` 9.1.1
   response gains `status: Option<SlStatus>`. **Hardware-confirmed (EZSP 14 and
   19).** `clearTransientLinkKeys` accepts one likewise (not yet seen on EZSP 14).
   Breaking: both responses changed from unit structs.
+- A command the NCP refuses with `invalidCommand` (`0x0058`) now fails at once
+  with `EzspError::InvalidCommand { frame_id, reason }` instead of waiting out
+  the timeout. **Breaking** for code matching `Classified` exhaustively: it
+  gains `Classified::Rejected { reason }`, matched on the pending sequence
+  alone, since the frame id is by definition not the command's. Not yet seen
+  on hardware.
 
 ## [0.1.1] — 2026-09-05
 

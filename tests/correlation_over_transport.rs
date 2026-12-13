@@ -20,7 +20,7 @@ use std::time::Duration;
 use rsezsp::ash::{AshFrame, encode};
 use rsezsp::ezsp::callback::Callback;
 use rsezsp::ezsp::command::{GetEui64, Version};
-use rsezsp::ezsp::{FrameId, ProtocolVersion};
+use rsezsp::ezsp::{EzspError, FrameId, ProtocolVersion};
 use rsezsp::transport::fake::FakeTransport;
 use rsezsp::{Eui64, Ncp};
 
@@ -203,6 +203,28 @@ async fn an_unanswered_command_times_out_naming_itself() {
     assert!(
         text.contains("getEui64"),
         "the error must name the command that was waiting, got {text}"
+    );
+}
+
+#[tokio::test]
+async fn an_invalid_command_answer_fails_the_command_at_once() {
+    // `invalidCommand` (0x0058) with the pending sequence, in place of the
+    // response. Waiting for the response instead would only end in a timeout.
+    let mut chunks = connected_prelude();
+    chunks.push(ash_data(2, 3, vec![2, 0x80, 0x01, 0x58, 0x00, 0x31]));
+    let transport = FakeTransport::with_chunks(chunks);
+
+    let mut ncp = Ncp::connect(transport).await.expect("connects");
+    let error = ncp.command(GetEui64).await.expect_err("the NCP refused it");
+    assert!(
+        matches!(
+            error,
+            EzspError::InvalidCommand {
+                frame_id: FrameId::GET_EUI64,
+                reason: 0x31
+            }
+        ),
+        "expected the refusal, got {error}"
     );
 }
 
