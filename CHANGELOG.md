@@ -14,11 +14,17 @@ project "implemented" and "seen to work on a device" are different claims.
 
 ## [Unreleased]
 
-EZSP 14 support, from captures on `EmberZNet` 8.0.2 (EZSP 14, stack version
-`0x8020`). Each fix has a regression test in `tests/hardware_regression_ezsp14.rs`
-built from the captured frame, or a byte-level test where only the layout was
-known. The same code has since run a production network on `EmberZNet` 9.1.1
-(EZSP 19); "hardware-confirmed (EZSP 19)" below refers to that network.
+EZSP 14 support, the commands and callbacks a coordinator needs on top of
+it, and `Ncp::wait_readable`.
+
+The EZSP 14 fixes come from captures on `EmberZNet` 8.0.2 (EZSP 14, stack
+version `0x8020`). Each has a regression test in
+`tests/hardware_regression_ezsp14.rs` built from the captured frame, or a
+byte-level test where only the layout was known. All of it has since run a
+production network on `EmberZNet` 9.1.1 (EZSP 19): bringup, resume, device
+joins directly and through routers, application traffic both ways and OTA
+updates. "Hardware-confirmed (EZSP 19)" below refers to that network; each
+entry says what has not run on hardware yet.
 
 ### Added
 
