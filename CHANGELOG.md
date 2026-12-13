@@ -52,6 +52,9 @@ known. The same code has since run a production network on `EmberZNet` 9.1.1
   `EMBER_NETWORK_BUSY`, with `is_busy` and `is_max_message_limit_reached`
   matching either width (`zigbee-herdsman` maps `NETWORK_BUSY` to `BUSY`).
   For deciding when to retry a send. **Not yet verified on hardware.**
+- `setMulticastTableEntry` (`0x0064`), so the NCP delivers a group's frames
+  to an endpoint (`zigbee-herdsman` registers the Green Power group `0x0b84`
+  on endpoint 242 this way). **Hardware-confirmed** on EZSP 19.
 
 ### Changed
 

@@ -1326,6 +1326,44 @@ impl Command for SetRadioPower {
     const ID: FrameId = FrameId::SET_RADIO_POWER;
 }
 
+/// `setMulticastTableEntry` — the NCP delivers frames sent to the group to the endpoint.
+/// Frame id `0x0064`.
+///
+/// Reference: UG100; `zigbee-herdsman` `ezspSetMulticastTableEntry` /
+/// `writeEmberMulticastTableEntry`.
+/// Hardware: confirmed (EZSP 19).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetMulticastTableEntry {
+    /// The entry's index in the table.
+    pub index: u8,
+    /// The group.
+    pub multicast_id: u16,
+    /// The endpoint the group's frames are for.
+    pub endpoint: u8,
+    /// The network the entry applies to.
+    pub network_index: u8,
+}
+
+status_response!(
+    /// Whether the entry was set.
+    SetMulticastTableEntryResponse
+);
+
+impl EzspEncode for SetMulticastTableEntry {
+    fn encode(&self, out: &mut Writer) -> Result<(), EzspError> {
+        out.u8(self.index);
+        out.u16(self.multicast_id);
+        out.u8(self.endpoint);
+        out.u8(self.network_index);
+        Ok(())
+    }
+}
+
+impl Command for SetMulticastTableEntry {
+    type Response = SetMulticastTableEntryResponse;
+    const ID: FrameId = FrameId::SET_MULTICAST_TABLE_ENTRY;
+}
+
 /// `setConcentrator` — configure many-to-one route requests. Frame id `0x0010`.
 ///
 /// Reference: UG100; `zigbee-herdsman` `ezspSetConcentrator`.
@@ -1958,5 +1996,24 @@ mod tests {
         assert_eq!(response.status, SlStatus(0x05));
         assert!(SetRadioPowerResponse::decode(&mut Reader::new(&[0x00], V14)).is_err());
         assert!(SetRadioPowerResponse::decode(&mut Reader::new(&[], V13)).is_err());
+    }
+
+    #[test]
+    fn set_multicast_table_entry_encodes_like_herdsman() {
+        // The Green Power group (0x0b84) on endpoint 242, entry 0, network 0.
+        let entry = SetMulticastTableEntry {
+            index: 0,
+            multicast_id: 0x0b84,
+            endpoint: 242,
+            network_index: 0,
+        };
+        assert_eq!(encoded(&entry, V13), vec![0x00, 0x84, 0x0b, 0xf2, 0x00]);
+        assert_eq!(encoded(&entry, V14), vec![0x00, 0x84, 0x0b, 0xf2, 0x00]);
+        let mut wide = Reader::new(&[0, 0, 0, 0], V14);
+        let response = SetMulticastTableEntryResponse::decode(&mut wide).expect("decodes");
+        assert!(response.status.is_ok());
+        assert!(wide.is_empty());
+        assert!(SetMulticastTableEntryResponse::decode(&mut Reader::new(&[0, 0], V14)).is_err());
+        assert!(SetMulticastTableEntryResponse::decode(&mut Reader::new(&[], V13)).is_err());
     }
 }

@@ -86,6 +86,8 @@ impl FrameId {
     /// `invalidCommand` — the NCP's answer to a command it does not know or
     /// cannot run now, sent in place of that command's response.
     pub const INVALID_COMMAND: Self = Self(0x0058);
+    /// `setMulticastTableEntry`.
+    pub const SET_MULTICAST_TABLE_ENTRY: Self = Self(0x0064);
 
     /// `stackStatusHandler` callback.
     pub const STACK_STATUS_HANDLER: Self = Self(0x0019);
@@ -135,6 +137,7 @@ impl FrameId {
             Self::CLEAR_KEY_TABLE => "clearKeyTable",
             Self::SET_RADIO_POWER => "setRadioPower",
             Self::INVALID_COMMAND => "invalidCommand",
+            Self::SET_MULTICAST_TABLE_ENTRY => "setMulticastTableEntry",
             Self::STACK_STATUS_HANDLER => "stackStatusHandler",
             Self::MESSAGE_SENT_HANDLER => "messageSentHandler",
             Self::INCOMING_MESSAGE_HANDLER => "incomingMessageHandler",

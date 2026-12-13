@@ -214,6 +214,7 @@ keep it true.
 | `leaveNetwork` | `0x0020` | not yet |
 | `clearKeyTable` | `0x00b1` | not yet |
 | `setRadioPower` | `0x0099` | confirmed (EZSP 19) |
+| `setMulticastTableEntry` | `0x0064` | confirmed (EZSP 19) |
 
 ### Callbacks
 
