@@ -55,6 +55,24 @@ impl EzspEncode for SecurityKey {
     }
 }
 
+/// `EmberExtendedSecurityBitmask`, set as the two-byte value of
+/// `setValue(EXTENDED_SECURITY_BITMASK)`. Values from `zigbee-herdsman`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ExtendedSecurityBitmask(pub u16);
+
+impl ExtendedSecurityBitmask {
+    /// Joiners use the global (well-known) link key, not a unique one.
+    pub const JOINER_GLOBAL_LINK_KEY: Self = Self(0x0010);
+    /// Ignore network leave requests sent to the coordinator.
+    pub const NWK_LEAVE_REQUEST_NOT_ALLOWED: Self = Self(0x0100);
+
+    /// Both sets of bits.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
 /// Flags for a security-manager call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SecurityManFlags(pub u8);
@@ -133,7 +151,11 @@ pub struct SecurityManContext {
     /// Index into a key table, when the type uses one.
     pub key_index: u8,
     /// Derived key type. `0` for none.
-    pub derived_type: u8,
+    ///
+    /// Two bytes on the wire: `sl_zb_sec_man_derived_key_type_t` is a
+    /// `uint16_t`, and `zigbee-herdsman` writes it with `writeUInt16`, which
+    /// makes the context 18 bytes.
+    pub derived_type: u16,
     /// The device the key belongs to, where that applies.
     pub eui64: Eui64,
     /// Which network, on a multi-network build. `0` otherwise.
@@ -164,7 +186,7 @@ impl EzspEncode for SecurityManContext {
     fn encode(&self, out: &mut Writer) -> Result<(), EzspError> {
         out.u8(self.core_key_type.0);
         out.u8(self.key_index);
-        out.u8(self.derived_type);
+        out.u16(self.derived_type);
         self.eui64.encode(out)?;
         out.u8(self.multi_network_index);
         out.u8(self.flags.0);
@@ -178,7 +200,7 @@ impl EzspDecode for SecurityManContext {
         Ok(Self {
             core_key_type: SecurityKeyType(input.u8()?),
             key_index: input.u8()?,
-            derived_type: input.u8()?,
+            derived_type: input.u16()?,
             eui64: Eui64::decode(input)?,
             multi_network_index: input.u8()?,
             flags: SecurityManFlags(input.u8()?),

@@ -71,6 +71,16 @@ impl FrameId {
     pub const SET_POLICY: Self = Self(0x0055);
     /// `importTransientKey`.
     pub const IMPORT_TRANSIENT_KEY: Self = Self(0x0111);
+    /// `setConcentrator`.
+    pub const SET_CONCENTRATOR: Self = Self(0x0010);
+    /// `leaveNetwork`.
+    pub const LEAVE_NETWORK: Self = Self(0x0020);
+    /// `setSourceRouteDiscoveryMode`.
+    pub const SET_SOURCE_ROUTE_DISCOVERY_MODE: Self = Self(0x005a);
+    /// `setValue`.
+    pub const SET_VALUE: Self = Self(0x00ab);
+    /// `clearKeyTable`.
+    pub const CLEAR_KEY_TABLE: Self = Self(0x00b1);
 
     /// `stackStatusHandler` callback.
     pub const STACK_STATUS_HANDLER: Self = Self(0x0019);
@@ -101,6 +111,23 @@ impl FrameId {
             Self::SET_CONFIGURATION_VALUE => "setConfigurationValue",
             Self::SET_POLICY => "setPolicy",
             Self::IMPORT_TRANSIENT_KEY => "importTransientKey",
+            Self::SET_MANUFACTURER_CODE => "setManufacturerCode",
+            Self::FORM_NETWORK => "formNetwork",
+            Self::NETWORK_STATE => "networkState",
+            Self::SEND_BROADCAST => "sendBroadcast",
+            Self::SEND_MULTICAST => "sendMulticast",
+            Self::GET_NETWORK_KEY_INFO => "getNetworkKeyInfo",
+            Self::GET_NETWORK_PARAMETERS => "getNetworkParameters",
+            Self::GET_CONFIGURATION_VALUE => "getConfigurationValue",
+            Self::SET_INITIAL_SECURITY_STATE => "setInitialSecurityState",
+            Self::CLEAR_TRANSIENT_LINK_KEYS => "clearTransientLinkKeys",
+            Self::GET_VALUE => "getValue",
+            Self::EXPORT_KEY => "exportKey",
+            Self::SET_CONCENTRATOR => "setConcentrator",
+            Self::LEAVE_NETWORK => "leaveNetwork",
+            Self::SET_SOURCE_ROUTE_DISCOVERY_MODE => "setSourceRouteDiscoveryMode",
+            Self::SET_VALUE => "setValue",
+            Self::CLEAR_KEY_TABLE => "clearKeyTable",
             Self::STACK_STATUS_HANDLER => "stackStatusHandler",
             Self::MESSAGE_SENT_HANDLER => "messageSentHandler",
             Self::INCOMING_MESSAGE_HANDLER => "incomingMessageHandler",

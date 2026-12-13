@@ -14,6 +14,62 @@ project "implemented" and "seen to work on a device" are different claims.
 
 ## [Unreleased]
 
+EZSP 14 support, from captures on `EmberZNet` 8.0.2 (EZSP 14, stack version
+`0x8020`). Each fix has a regression test in `tests/hardware_regression_ezsp14.rs`
+built from the captured frame, or a byte-level test where only the layout was
+known. The same code has since run a production network on `EmberZNet` 9.1.1
+(EZSP 19); "hardware-confirmed (EZSP 19)" below refers to that network.
+
+### Added
+
+- `SlStatus::{EMBER_NETWORK_UP, EMBER_NETWORK_DOWN, EMBER_NOT_JOINED}` and
+  `is_network_up` / `is_network_down` / `is_not_joined`, matching either
+  status width.
+- `leaveNetwork` (`0x0020`, options byte from EZSP 14), `setValue` (`0x00ab`),
+  `clearKeyTable` (`0x00b1`), `setConcentrator` (`0x0010`) and
+  `setSourceRouteDiscoveryMode` (`0x005a`), encoded as `zigbee-herdsman` does.
+  **Hardware-confirmed:** `setValue` on EZSP 13, 14 and 19; `setConcentrator`
+  and `setSourceRouteDiscoveryMode` on EZSP 19. `leaveNetwork` and
+  `clearKeyTable` are not yet verified on hardware.
+- `ConfigId::{SUPPORTED_NETWORKS, TRANSIENT_KEY_TIMEOUT_S}`,
+  `Decision::MESSAGE_TAG_ONLY_IN_CALLBACK`, `ValueId::{STACK_TOKEN_WRITING,
+  EXTENDED_SECURITY_BITMASK, CCA_THRESHOLD, NWK_FRAME_COUNTER,
+  TRANSIENT_DEVICE_TIMEOUT}`, `ConcentratorType`, `SourceRouteDiscoveryMode`
+  and `ExtendedSecurityBitmask`.
+- `FrameId::name` knows every command this crate implements.
+
+### Changed
+
+- `NodeType` (`EmberNodeType`) for `GetNetworkParametersResponse::node_type`
+  and `DeviceUpdate` (`EmberDeviceUpdate`) for the `TrustCenterJoin`
+  callback's `device_update`. Breaking: both fields were `u8`. The join
+  callback's doc no longer calls `0` an unsecured join: `EmberZNet` names it
+  a secured rejoin.
+
+### Fixed
+
+- `SlStatus::NETWORK_UP`, `NETWORK_DOWN` and `NOT_JOINED` are `0x0015`,
+  `0x0016` and `0x0017` (`sl_status.h`, `zigbee-herdsman`'s `SLStatus`); the
+  `0x0b..` values were `SL_STATUS_ZIGBEE_*`. **Hardware-confirmed (EZSP 14 and
+  19):** `stackStatusHandler` reports `0x0015` after `networkInit`.
+- `incomingMessageHandler` on EZSP 14 decodes the `sl_zigbee_rx_packet_info_t`
+  that replaced last-hop LQI / RSSI / sender / binding / address index. The
+  EZSP 13 layout produced sender `0x0000` and an empty payload for every
+  message. **Hardware-confirmed (EZSP 14 and 19).**
+- `messageSentHandler` on EZSP 14 reads the status first, and accepts an
+  absent message payload. **Hardware-confirmed (EZSP 14 and 19).**
+- `exportKey` on EZSP 14 reads status, key, then the echoed context
+  (`zigbee-herdsman` `ezspExportKey`); the response gains `context`. Before,
+  the status and twelve key bytes were taken as the key. **Hardware-confirmed
+  (EZSP 14 and 19):** the exported key matched the configured one.
+- `SecurityManContext::derived_type` is two bytes (`u16`), making the context
+  18 bytes as in `EmberZNet` and `zigbee-herdsman`. Breaking: the field type
+  changed.
+- `setManufacturerCode` accepts the status `EmberZNet` 8.0.2 sends; the
+  response gains `status: Option<SlStatus>`. **Hardware-confirmed (EZSP 14 and
+  19).** `clearTransientLinkKeys` accepts one likewise (not yet seen on EZSP 14).
+  Breaking: both responses changed from unit structs.
+
 ## [0.1.1] — 2026-09-05
 
 No code changes. `0.1.0` recorded a source commit in its `.cargo_vcs_info.json`

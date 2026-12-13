@@ -33,12 +33,47 @@ impl SlStatus {
     pub const INVALID_STATE: Self = Self(0x0002);
     /// The operation is not supported.
     pub const NOT_SUPPORTED: Self = Self(0x000f);
-    /// A message could not be delivered.
-    pub const NOT_JOINED: Self = Self(0x0b16);
-    /// A network already exists.
-    pub const NETWORK_UP: Self = Self(0x0b13);
-    /// No network.
-    pub const NETWORK_DOWN: Self = Self(0x0b14);
+    /// `SL_STATUS_NETWORK_UP`: the stack is on a network (EZSP 14 and above).
+    ///
+    /// Values from `sl_status.h`, cross-checked against `zigbee-herdsman`'s
+    /// `SLStatus`. Hardware: confirmed (EZSP 14) -- `EmberZNet` 8.0.2 reports
+    /// `0x0015` in `stackStatusHandler` after `networkInit`. (The `0x0b..`
+    /// range is `SL_STATUS_ZIGBEE_*`, not these.)
+    pub const NETWORK_UP: Self = Self(0x0015);
+    /// `SL_STATUS_NETWORK_DOWN`: the network went down (EZSP 14 and above).
+    pub const NETWORK_DOWN: Self = Self(0x0016);
+    /// `SL_STATUS_NOT_JOINED`: not on a network (EZSP 14 and above).
+    pub const NOT_JOINED: Self = Self(0x0017);
+
+    /// `EMBER_NETWORK_UP`, the narrow `EmberStatus` below EZSP 14. Carried raw,
+    /// see [`SlStatus::decode`].
+    pub const EMBER_NETWORK_UP: Self = Self(0x90);
+    /// `EMBER_NETWORK_DOWN`, the narrow `EmberStatus` below EZSP 14.
+    pub const EMBER_NETWORK_DOWN: Self = Self(0x91);
+    /// `EMBER_NOT_JOINED`, the narrow `EmberStatus` below EZSP 14.
+    pub const EMBER_NOT_JOINED: Self = Self(0x93);
+
+    /// Network up, in either encoding.
+    ///
+    /// Statuses are carried raw, so a `stackStatusHandler` reports `0x90` below
+    /// EZSP 14 and `0x0015` from 14 on. The two ranges do not overlap for these
+    /// values, so matching both needs no version.
+    #[must_use]
+    pub const fn is_network_up(self) -> bool {
+        self.0 == Self::NETWORK_UP.0 || self.0 == Self::EMBER_NETWORK_UP.0
+    }
+
+    /// Network down, in either encoding (see [`SlStatus::is_network_up`]).
+    #[must_use]
+    pub const fn is_network_down(self) -> bool {
+        self.0 == Self::NETWORK_DOWN.0 || self.0 == Self::EMBER_NETWORK_DOWN.0
+    }
+
+    /// Not joined, in either encoding (see [`SlStatus::is_network_up`]).
+    #[must_use]
+    pub const fn is_not_joined(self) -> bool {
+        self.0 == Self::NOT_JOINED.0 || self.0 == Self::EMBER_NOT_JOINED.0
+    }
 
     /// Whether the NCP reported success.
     pub const fn is_ok(self) -> bool {
@@ -92,6 +127,9 @@ impl core::fmt::Display for SlStatus {
             Self::NOT_JOINED => "NOT_JOINED",
             Self::NETWORK_UP => "NETWORK_UP",
             Self::NETWORK_DOWN => "NETWORK_DOWN",
+            Self::EMBER_NETWORK_UP => "EMBER_NETWORK_UP",
+            Self::EMBER_NETWORK_DOWN => "EMBER_NETWORK_DOWN",
+            Self::EMBER_NOT_JOINED => "EMBER_NOT_JOINED",
             _ => return write!(f, "status {:#06x}", self.0),
         };
         write!(f, "{name} ({:#06x})", self.0)
@@ -134,6 +172,21 @@ mod tests {
         let status = SlStatus(0x0b42);
         assert!(!status.is_ok());
         assert!(status.to_string().contains("0x0b42"), "{status}");
+    }
+
+    #[test]
+    fn network_statuses_match_either_width() {
+        // what `EmberZNet` 7.4 (EZSP 13) and 8.0.2 (EZSP 14) put in stackStatusHandler
+        let v13 = SlStatus::decode(&mut Reader::new(&[0x90], ProtocolVersion::new(0x0d)));
+        let v14 = SlStatus::decode(&mut Reader::new(
+            &[0x15, 0x00, 0x00, 0x00],
+            ProtocolVersion::new(0x0e),
+        ));
+        assert!(v13.expect("narrow").is_network_up());
+        assert!(v14.expect("wide").is_network_up());
+        assert!(SlStatus(0x91).is_network_down() && SlStatus(0x16).is_network_down());
+        assert!(SlStatus(0x93).is_not_joined() && SlStatus(0x17).is_not_joined());
+        assert!(!SlStatus(0x0b13).is_network_up());
     }
 
     #[test]

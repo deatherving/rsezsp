@@ -169,6 +169,13 @@ impl ConfigId {
     pub const KEY_TABLE_SIZE: Self = Self(0x1e);
     /// `EZSP_CONFIG_APS_UNICAST_MESSAGE_COUNT`.
     pub const APS_UNICAST_MESSAGE_COUNT: Self = Self(0x03);
+    /// `EZSP_CONFIG_SUPPORTED_NETWORKS`: networks the stack runs at once. `1`
+    /// unless the firmware is a multi-network build. Value from
+    /// `zigbee-herdsman`'s `EzspConfigId`.
+    pub const SUPPORTED_NETWORKS: Self = Self(0x2d);
+    /// `EZSP_CONFIG_TRANSIENT_KEY_TIMEOUT_S`: how long an imported transient
+    /// link key stays valid, in seconds. Value from `zigbee-herdsman`.
+    pub const TRANSIENT_KEY_TIMEOUT_S: Self = Self(0x36);
 }
 
 /// A policy settable with `setPolicy`.
@@ -224,6 +231,9 @@ impl Decision {
     pub const DENY_APP_KEY_REQUESTS: Self = Self(0x60);
     /// `BINDING_MODIFICATION`: allow only for valid endpoints and clusters.
     pub const CHECK_BINDING_MODIFICATIONS: Self = Self(0x12);
+    /// Message-contents policy: `messageSentHandler` carries only the message
+    /// tag, not the message. Value from `zigbee-herdsman`'s `EzspDecisionId`.
+    pub const MESSAGE_TAG_ONLY_IN_CALLBACK: Self = Self(0x40);
 
     /// Combines two bitmask bits.
     #[must_use]
@@ -361,13 +371,103 @@ impl EzspDecode for NetworkParameters {
     }
 }
 
-/// Which value `getValue` should return.
+/// Which value `getValue` should return, or `setValue` should set.
+///
+/// Values from `zigbee-herdsman`'s `EzspValueId` (the EZSP value ids).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ValueId(pub u8);
 
 impl ValueId {
+    /// `EZSP_VALUE_STACK_TOKEN_WRITING`: whether the stack persists tokens.
+    /// One byte. `EmberZNet` 7.4.1 (EZSP 13) refuses to set it (`EzspStatus`
+    /// `0x70`), so callers usually treat a failure as non-fatal.
+    pub const STACK_TOKEN_WRITING: Self = Self(0x07);
+    /// `EZSP_VALUE_EXTENDED_SECURITY_BITMASK`: two bytes, little endian, of
+    /// [`ExtendedSecurityBitmask`](crate::types::security::ExtendedSecurityBitmask).
+    pub const EXTENDED_SECURITY_BITMASK: Self = Self(0x0a);
     /// The NCP firmware's version string and build number.
     pub const VERSION_INFO: Self = Self(0x11);
+    /// `EZSP_VALUE_CCA_THRESHOLD`: the clear-channel-assessment threshold.
+    pub const CCA_THRESHOLD: Self = Self(0x15);
+    /// `EZSP_VALUE_NWK_FRAME_COUNTER`: the outgoing network frame counter,
+    /// four bytes little endian. Set when restoring a network from a backup.
+    pub const NWK_FRAME_COUNTER: Self = Self(0x23);
+    /// `EZSP_VALUE_TRANSIENT_DEVICE_TIMEOUT`: two bytes, in milliseconds.
+    pub const TRANSIENT_DEVICE_TIMEOUT: Self = Self(0x43);
+}
+
+/// The concentrator type `setConcentrator` announces in many-to-one route
+/// requests. Values from `zigbee-herdsman`'s `consts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ConcentratorType(pub u16);
+
+impl ConcentratorType {
+    /// `EMBER_LOW_RAM_CONCENTRATOR`: routers keep no source routes for it.
+    pub const LOW_RAM: Self = Self(0xfff8);
+    /// `EMBER_HIGH_RAM_CONCENTRATOR`: the concentrator stores source routes
+    /// itself, the usual choice for a coordinator.
+    pub const HIGH_RAM: Self = Self(0xfff9);
+}
+
+/// `EmberSourceRouteDiscoveryMode`, for `setSourceRouteDiscoveryMode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SourceRouteDiscoveryMode(pub u8);
+
+impl SourceRouteDiscoveryMode {
+    /// No many-to-one route requests.
+    pub const OFF: Self = Self(0);
+    /// Periodic many-to-one route requests.
+    pub const ON: Self = Self(1);
+    /// Send one immediately, then periodically.
+    pub const RESCHEDULE: Self = Self(2);
+}
+
+/// `EmberNodeType`: what kind of node the NCP is, from `getNetworkParameters`.
+/// Values from `zigbee-herdsman`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NodeType(pub u8);
+
+impl NodeType {
+    /// Not known (not on a network).
+    pub const UNKNOWN: Self = Self(0);
+    /// The network's coordinator and trust centre.
+    pub const COORDINATOR: Self = Self(1);
+    /// A router.
+    pub const ROUTER: Self = Self(2);
+    /// An end device that keeps its receiver on.
+    pub const END_DEVICE: Self = Self(3);
+    /// An end device that polls its parent.
+    pub const SLEEPY_END_DEVICE: Self = Self(4);
+}
+
+impl core::fmt::Display for NodeType {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let name = match *self {
+            Self::UNKNOWN => "unknown",
+            Self::COORDINATOR => "coordinator",
+            Self::ROUTER => "router",
+            Self::END_DEVICE => "end device",
+            Self::SLEEPY_END_DEVICE => "sleepy end device",
+            _ => return write!(f, "node type {:#04x}", self.0),
+        };
+        f.write_str(name)
+    }
+}
+
+/// `EmberDeviceUpdate`: what a `trustCenterJoinHandler` reports. Values from
+/// `zigbee-herdsman` (and `EmberZNet`'s `ember-types.h`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DeviceUpdate(pub u8);
+
+impl DeviceUpdate {
+    /// A rejoin under standard security, secured with the network key.
+    pub const STANDARD_SECURITY_SECURED_REJOIN: Self = Self(0);
+    /// A new device joining under standard security.
+    pub const STANDARD_SECURITY_UNSECURED_JOIN: Self = Self(1);
+    /// The device left the network.
+    pub const DEVICE_LEFT: Self = Self(2);
+    /// An unsecured rejoin under standard security.
+    pub const STANDARD_SECURITY_UNSECURED_REJOIN: Self = Self(3);
 }
 
 /// What the stack is doing, from `networkState`.

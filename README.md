@@ -205,6 +205,11 @@ keep it true.
 | `setConfigurationValue` | `0x0053` | confirmed |
 | `setPolicy` | `0x0055` | confirmed |
 | `importTransientKey` | `0x0111` | confirmed |
+| `setValue` | `0x00ab` | confirmed |
+| `setConcentrator` | `0x0010` | confirmed (EZSP 19) |
+| `setSourceRouteDiscoveryMode` | `0x005a` | confirmed (EZSP 19) |
+| `leaveNetwork` | `0x0020` | not yet |
+| `clearKeyTable` | `0x00b1` | not yet |
 
 ### Callbacks
 
@@ -359,6 +364,16 @@ blocking syscall.
 A row is only marked hardware-confirmed if it ran against the dongle. "The
 tests pass" is not the same claim.
 
+Two newer firmware versions have run since, on EFR32-based coordinators:
+
+- **`EmberZNet` 8.0.2, EZSP 14** (stack version `0x8020`): the frames that
+  changed layout at 14 were captured there, and each is a regression test in
+  `tests/hardware_regression_ezsp14.rs`.
+- **`EmberZNet` 9.1.1, EZSP 19**: a production network (bringup, resume,
+  device joins directly and through routers, application traffic both ways,
+  OTA updates) runs on this crate. The rows marked "(EZSP 19)" in the command
+  table were confirmed there.
+
 ## Protocol references
 
 Silicon Labs' EZSP documentation is the authority. Command ids, field widths,
@@ -382,10 +397,11 @@ found. No GPL source was read or copied.
 - Broadcast and multicast sends are implemented and unit-tested but have not
   been exercised against hardware; neither has forming a network, which is
   deliberately the one operation this crate will not let you do by accident.
-- The `messageSentHandler` and `incomingMessageHandler` field order is
-  confirmed on EZSP 13 only. Field *widths* above 14 follow the boundaries this
-  crate models, but whether those callbacks reorder their fields at 14 has not
-  been verified against either a device or a reference.
+- The `messageSentHandler` and `incomingMessageHandler` layouts are confirmed
+  on EZSP 13, 14 and 19. Both changed at 14 (the status moved first, the
+  last-hop fields became `sl_zigbee_rx_packet_info_t`); EZSP 15 to 18 are
+  assumed to keep the 14 layout, as `zigbee-herdsman` does, but have not been
+  run.
 - One command in flight at a time. EZSP over ASH has a small window and the NCP
   answers in order, so pipelining would buy little and cost certainty about
   which frame answers which command.
@@ -393,10 +409,10 @@ found. No GPL source was read or copied.
   and orphans every joined device if done by mistake.
 - ASH retransmission and the window are unit-tested but have not been provoked
   on hardware; nothing has dropped a frame yet.
-- **Only one dongle and one firmware version have been tested.** Every
-  compatibility claim above rests on a single Sonoff ZBDongle-E running
-  EmberZNet 7.4.4. Reports from other hardware are the most useful thing anyone
-  can send — see `CONTRIBUTING.md`.
+- **Few firmware versions have been tested.** The compatibility claims above
+  rest on a Sonoff ZBDongle-E running EmberZNet 7.4.4, plus EmberZNet 8.0.2
+  (EZSP 14) and 9.1.1 (EZSP 19) where marked. Reports from other hardware are
+  the most useful thing anyone can send — see `CONTRIBUTING.md`.
 - Statuses are carried as raw values rather than mapped between `EmberStatus`
   and `sl_status_t`. `is_ok()` behaves identically either way, which is what
   almost every caller needs, but a caller matching a specific non-zero status

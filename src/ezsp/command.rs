@@ -23,8 +23,8 @@ use crate::ezsp::frame::FrameId;
 use crate::ezsp::version::ProtocolVersion;
 use crate::types::aps::{ApsFrame, UnicastType};
 use crate::types::network::{
-    ConfigId, Decision, Eui64, NetworkInitBitmask, NetworkParameters, NetworkStatus, NodeId,
-    PolicyId, ValueId,
+    ConcentratorType, ConfigId, Decision, Eui64, NetworkInitBitmask, NetworkParameters,
+    NetworkStatus, NodeId, NodeType, PolicyId, SourceRouteDiscoveryMode, ValueId,
 };
 use crate::types::security::{
     InitialSecurityState, SecurityKey, SecurityManContext, SecurityManFlags,
@@ -641,20 +641,36 @@ impl Command for GetValue {
 /// `setManufacturerCode` — declare the manufacturer id the NCP reports.
 /// Frame id `0x0015`.
 ///
-/// Appears in the node descriptor a device reads during its interview. The NCP
-/// answers with no parameters at all.
+/// Appears in the node descriptor a device reads during its interview. EZSP 13
+/// answers with no parameters at all; `EmberZNet` 8.0.2 (EZSP 14) answers with a
+/// four-byte status. `zigbee-herdsman` reads neither.
 ///
 /// Reference: UG100.
-/// Hardware: confirmed (EZSP 13).
+/// Hardware: confirmed (EZSP 13, EZSP 14).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SetManufacturerCode {
     /// The Zigbee Alliance manufacturer id.
     pub code: u16,
 }
 
-/// `setManufacturerCode` returns nothing.
+/// What `setManufacturerCode` returned: nothing below EZSP 14, a status on
+/// `EmberZNet` 8.0.2 (EZSP 14).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SetManufacturerCodeResponse;
+pub struct SetManufacturerCodeResponse {
+    /// The status, when the firmware sends one.
+    pub status: Option<SlStatus>,
+}
+
+/// A status the firmware may or may not send: absent on EZSP 13, present (at
+/// the negotiated width) on EZSP 14 for some commands documented as returning
+/// nothing.
+fn optional_status(input: &mut Reader<'_>) -> Result<Option<SlStatus>, EzspError> {
+    if input.is_empty() {
+        Ok(None)
+    } else {
+        SlStatus::decode(input).map(Some)
+    }
+}
 
 impl EzspEncode for SetManufacturerCode {
     fn encode(&self, out: &mut Writer) -> Result<(), EzspError> {
@@ -664,8 +680,10 @@ impl EzspEncode for SetManufacturerCode {
 }
 
 impl EzspDecode for SetManufacturerCodeResponse {
-    fn decode(_input: &mut Reader<'_>) -> Result<Self, EzspError> {
-        Ok(Self)
+    fn decode(input: &mut Reader<'_>) -> Result<Self, EzspError> {
+        Ok(Self {
+            status: optional_status(input)?,
+        })
     }
 }
 
@@ -683,13 +701,17 @@ impl Command for SetManufacturerCode {
 /// indefinitely, which is the difference between a window and an open door.
 ///
 /// Reference: UG100.
-/// Hardware: confirmed (EZSP 13).
+/// Hardware: confirmed (EZSP 13). On EZSP 14 the response may carry a status,
+/// as `setManufacturerCode`'s does; not yet seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClearTransientLinkKeys;
 
-/// `clearTransientLinkKeys` returns nothing, not even a status.
+/// `clearTransientLinkKeys` returns nothing on EZSP 13.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ClearTransientLinkKeysResponse;
+pub struct ClearTransientLinkKeysResponse {
+    /// The status, when the firmware sends one.
+    pub status: Option<SlStatus>,
+}
 
 impl EzspEncode for ClearTransientLinkKeys {
     fn encode(&self, _out: &mut Writer) -> Result<(), EzspError> {
@@ -698,8 +720,10 @@ impl EzspEncode for ClearTransientLinkKeys {
 }
 
 impl EzspDecode for ClearTransientLinkKeysResponse {
-    fn decode(_input: &mut Reader<'_>) -> Result<Self, EzspError> {
-        Ok(Self)
+    fn decode(input: &mut Reader<'_>) -> Result<Self, EzspError> {
+        Ok(Self {
+            status: optional_status(input)?,
+        })
     }
 }
 
@@ -724,8 +748,8 @@ pub struct GetNetworkParameters;
 pub struct GetNetworkParametersResponse {
     /// Whether the NCP is on a network at all.
     pub status: SlStatus,
-    /// What kind of node it is. `1` is a coordinator.
-    pub node_type: u8,
+    /// What kind of node it is.
+    pub node_type: NodeType,
     /// The parameters, meaningful only when `status` is success.
     pub parameters: NetworkParameters,
 }
@@ -740,7 +764,7 @@ impl EzspDecode for GetNetworkParametersResponse {
     fn decode(input: &mut Reader<'_>) -> Result<Self, EzspError> {
         Ok(Self {
             status: SlStatus::decode(input)?,
-            node_type: input.u8()?,
+            node_type: NodeType(input.u8()?),
             parameters: NetworkParameters::decode(input)?,
         })
     }
@@ -854,12 +878,14 @@ impl Command for FormNetwork {
 /// structure containing one can be logged, but the bytes are real and
 /// `expose()` is deliberately explicit.
 ///
-/// Note the field order: the key comes **before** the status, which is the
-/// reverse of every other command here.
+/// Note the field order changes at EZSP 14: below it the key comes **before**
+/// the status; from 14 on the status comes first, then the key, then the
+/// (IN/OUT) context echoed back -- `zigbee-herdsman`'s `ezspExportKey`.
 ///
-/// Reference: UG100 security manager API.
+/// Reference: UG100 security manager API; `zigbee-herdsman`.
 /// Hardware: confirmed (EZSP 13) — the network key exported here resumed a
-/// network.
+/// network; confirmed (EZSP 14, `EmberZNet` 8.0.2) — the exported key matched
+/// the configured one, so the stored network was resumed rather than left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExportKey {
     /// Which key to read.
@@ -874,6 +900,8 @@ pub struct ExportKeyResponse {
     /// The NCP's answer. Always four bytes: a security-manager command returns
     /// an `sl_status_t` at every version.
     pub status: SlStatus,
+    /// The context as the NCP returned it, from EZSP 14 on.
+    pub context: Option<SecurityManContext>,
 }
 
 impl EzspEncode for ExportKey {
@@ -884,13 +912,24 @@ impl EzspEncode for ExportKey {
 
 impl EzspDecode for ExportKeyResponse {
     fn decode(input: &mut Reader<'_>) -> Result<Self, EzspError> {
-        // Key first, status second. Reversing these yields sixteen bytes of
-        // plausible-looking key material built from a status and the first
-        // twelve bytes of the real key.
-        Ok(Self {
-            key: SecurityKey::decode(input)?,
-            status: SlStatus(input.u32()?),
-        })
+        // Getting the order wrong yields sixteen bytes of plausible-looking
+        // key material built from a status and twelve bytes of the real key.
+        if input.version().has_wide_status() {
+            let status = SlStatus(input.u32()?);
+            let key = SecurityKey::decode(input)?;
+            let context = Some(SecurityManContext::decode(input)?);
+            Ok(Self {
+                key,
+                status,
+                context,
+            })
+        } else {
+            Ok(Self {
+                key: SecurityKey::decode(input)?,
+                status: SlStatus(input.u32()?),
+                context: None,
+            })
+        }
     }
 }
 
@@ -1126,6 +1165,201 @@ impl EzspDecode for GetNetworkKeyInfoResponse {
 impl Command for GetNetworkKeyInfo {
     type Response = GetNetworkKeyInfoResponse;
     const ID: FrameId = FrameId::GET_NETWORK_KEY_INFO;
+}
+
+/// A response that is a single status at the negotiated width.
+macro_rules! status_response {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub struct $name {
+            /// The NCP's answer.
+            pub status: SlStatus,
+        }
+
+        impl EzspDecode for $name {
+            fn decode(input: &mut Reader<'_>) -> Result<Self, EzspError> {
+                Ok(Self {
+                    status: SlStatus::decode(input)?,
+                })
+            }
+        }
+    };
+}
+
+/// `leaveNetwork` — leave the current network. Frame id `0x0020`.
+///
+/// EZSP 14 added an `EmberLeaveNetworkOption` byte; below 14 the command has
+/// no parameters. The NCP reports `NETWORK_DOWN` through `stackStatusHandler`
+/// once it has left.
+///
+/// Reference: UG100; `zigbee-herdsman` `ezspLeaveNetwork`.
+/// Hardware: not yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LeaveNetwork {
+    /// `EmberLeaveNetworkOption`, sent from EZSP 14 on. `0` for none.
+    pub options: u8,
+}
+
+status_response!(
+    /// Whether leaving started.
+    LeaveNetworkResponse
+);
+
+impl EzspEncode for LeaveNetwork {
+    fn encode(&self, out: &mut Writer) -> Result<(), EzspError> {
+        if out.version().has_wide_status() {
+            out.u8(self.options);
+        }
+        Ok(())
+    }
+}
+
+impl Command for LeaveNetwork {
+    type Response = LeaveNetworkResponse;
+    const ID: FrameId = FrameId::LEAVE_NETWORK;
+}
+
+/// `setValue` — write an NCP value. Frame id `0x00ab`.
+///
+/// The counterpart of [`GetValue`]: the value is length-prefixed and its
+/// layout depends on the [`ValueId`].
+///
+/// Reference: UG100; `zigbee-herdsman` `ezspSetValue`.
+/// Hardware: confirmed (EZSP 13, EZSP 14).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetValue {
+    /// Which value.
+    pub value_id: ValueId,
+    /// Its bytes.
+    pub value: Vec<u8>,
+}
+
+status_response!(
+    /// Whether the value was set. Some firmware refuses some values (see
+    /// [`ValueId::STACK_TOKEN_WRITING`]).
+    SetValueResponse
+);
+
+impl EzspEncode for SetValue {
+    fn encode(&self, out: &mut Writer) -> Result<(), EzspError> {
+        out.u8(self.value_id.0);
+        out.length_prefixed(&self.value)
+    }
+}
+
+impl Command for SetValue {
+    type Response = SetValueResponse;
+    const ID: FrameId = FrameId::SET_VALUE;
+}
+
+/// `clearKeyTable` — delete every entry of the key table. Frame id `0x00b1`.
+///
+/// Reference: UG100; `zigbee-herdsman` `ezspClearKeyTable`.
+/// Hardware: not yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClearKeyTable;
+
+status_response!(
+    /// Whether the table was cleared.
+    ClearKeyTableResponse
+);
+
+impl EzspEncode for ClearKeyTable {
+    fn encode(&self, _out: &mut Writer) -> Result<(), EzspError> {
+        Ok(())
+    }
+}
+
+impl Command for ClearKeyTable {
+    type Response = ClearKeyTableResponse;
+    const ID: FrameId = FrameId::CLEAR_KEY_TABLE;
+}
+
+/// `setConcentrator` — configure many-to-one route requests. Frame id `0x0010`.
+///
+/// Reference: UG100; `zigbee-herdsman` `ezspSetConcentrator`.
+/// Hardware: sent at every startup on EZSP 13 and EZSP 14; response not
+/// captured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetConcentrator {
+    /// Whether the node is a concentrator.
+    pub on: bool,
+    /// Low or high RAM.
+    pub concentrator_type: ConcentratorType,
+    /// Minimum seconds between route requests.
+    pub min_time: u16,
+    /// Maximum seconds between route requests.
+    pub max_time: u16,
+    /// Route errors that trigger a route request.
+    pub route_error_threshold: u8,
+    /// Delivery failures that trigger a route request.
+    pub delivery_failure_threshold: u8,
+    /// Radius of the route request, `0` for the stack default.
+    pub max_hops: u8,
+}
+
+status_response!(
+    /// Whether the concentrator was configured.
+    SetConcentratorResponse
+);
+
+impl EzspEncode for SetConcentrator {
+    fn encode(&self, out: &mut Writer) -> Result<(), EzspError> {
+        out.u8(u8::from(self.on));
+        out.u16(self.concentrator_type.0);
+        out.u16(self.min_time);
+        out.u16(self.max_time);
+        out.u8(self.route_error_threshold);
+        out.u8(self.delivery_failure_threshold);
+        out.u8(self.max_hops);
+        Ok(())
+    }
+}
+
+impl Command for SetConcentrator {
+    type Response = SetConcentratorResponse;
+    const ID: FrameId = FrameId::SET_CONCENTRATOR;
+}
+
+/// `setSourceRouteDiscoveryMode` — start, stop or reschedule many-to-one
+/// route requests. Frame id `0x005a`.
+///
+/// Reference: UG100; `zigbee-herdsman` `ezspSetSourceRouteDiscoveryMode`.
+/// Hardware: sent at every startup on EZSP 13 and EZSP 14; response not
+/// captured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetSourceRouteDiscoveryMode {
+    /// What to do.
+    pub mode: SourceRouteDiscoveryMode,
+}
+
+/// When the next route request goes out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetSourceRouteDiscoveryModeResponse {
+    /// Milliseconds until the next many-to-one route request. Not a status:
+    /// four bytes at every version.
+    pub remaining_time_ms: u32,
+}
+
+impl EzspEncode for SetSourceRouteDiscoveryMode {
+    fn encode(&self, out: &mut Writer) -> Result<(), EzspError> {
+        out.u8(self.mode.0);
+        Ok(())
+    }
+}
+
+impl EzspDecode for SetSourceRouteDiscoveryModeResponse {
+    fn decode(input: &mut Reader<'_>) -> Result<Self, EzspError> {
+        Ok(Self {
+            remaining_time_ms: input.u32()?,
+        })
+    }
+}
+
+impl Command for SetSourceRouteDiscoveryMode {
+    type Response = SetSourceRouteDiscoveryModeResponse;
+    const ID: FrameId = FrameId::SET_SOURCE_ROUTE_DISCOVERY_MODE;
 }
 
 #[cfg(test)]
@@ -1371,7 +1605,7 @@ mod tests {
             vec![
                 0x01, // core key type: network
                 0x00, // key index
-                0x00, // derived type
+                0x00, 0x00, // derived type: uint16 (zigbee-herdsman writeUInt16)
                 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // eui64
                 0x00, // multi-network index
                 0x00, // flags
@@ -1424,7 +1658,7 @@ mod tests {
         let mut input = Reader::new(&bytes, V13);
         let response = GetNetworkParametersResponse::decode(&mut input).expect("decodes");
         assert!(response.status.is_ok());
-        assert_eq!(response.node_type, 1);
+        assert_eq!(response.node_type, NodeType::COORDINATOR);
         assert_eq!(response.parameters.pan_id, 0x1a62);
         assert_eq!(response.parameters.radio_channel, 15);
         assert!(input.is_empty(), "trailing bytes would mean a wrong width");
@@ -1507,5 +1741,121 @@ mod tests {
                 "{len} bytes must not decode as network parameters"
             );
         }
+    }
+
+    #[test]
+    fn set_manufacturer_code_takes_a_status_only_where_the_firmware_sends_one() {
+        let command = SetManufacturerCode { code: 0x1049 };
+        assert_eq!(encoded(&command, V14), vec![0x49, 0x10]);
+        let mut empty = Reader::new(&[], V13);
+        let response = SetManufacturerCodeResponse::decode(&mut empty).expect("v13 decodes");
+        assert_eq!(response.status, None);
+        let mut wide = Reader::new(&[0, 0, 0, 0], V14);
+        let response = SetManufacturerCodeResponse::decode(&mut wide).expect("v14 decodes");
+        assert_eq!(response.status, Some(SlStatus::OK));
+        assert!(wide.is_empty());
+        let mut truncated = Reader::new(&[0, 0], V14);
+        assert!(SetManufacturerCodeResponse::decode(&mut truncated).is_err());
+    }
+
+    #[test]
+    fn export_key_puts_the_status_first_from_ezsp_fourteen() {
+        let key: Vec<u8> = (1..=16).collect();
+        let mut v14 = vec![0, 0, 0, 0];
+        v14.extend_from_slice(&key);
+        let context = encoded(
+            &ExportKey {
+                context: SecurityManContext::network_key(),
+            },
+            V14,
+        );
+        assert_eq!(context.len(), 18, "derived type is two bytes");
+        v14.extend_from_slice(&context);
+
+        let mut input = Reader::new(&v14, V14);
+        let response = ExportKeyResponse::decode(&mut input).expect("v14 decodes");
+        assert!(input.is_empty());
+        assert!(response.status.is_ok());
+        assert_eq!(response.key.expose().as_slice(), key.as_slice());
+        assert_eq!(response.context, Some(SecurityManContext::network_key()));
+
+        let mut v13 = key.clone();
+        v13.extend_from_slice(&[0, 0, 0, 0]);
+        let mut input = Reader::new(&v13, V13);
+        let response = ExportKeyResponse::decode(&mut input).expect("v13 decodes");
+        assert_eq!(response.key.expose().as_slice(), key.as_slice());
+        assert_eq!(response.context, None);
+
+        for len in 0..v14.len() {
+            let mut input = Reader::new(&v14[..len], V14);
+            assert!(
+                ExportKeyResponse::decode(&mut input).is_err(),
+                "{len} bytes"
+            );
+        }
+    }
+
+    #[test]
+    fn leave_network_has_an_options_byte_only_from_ezsp_fourteen() {
+        let command = LeaveNetwork { options: 0 };
+        assert_eq!(encoded(&command, V13), Vec::<u8>::new());
+        assert_eq!(encoded(&command, V14), vec![0x00]);
+        let mut input = Reader::new(&[0x00, 0x00, 0x00, 0x00], V14);
+        assert!(
+            LeaveNetworkResponse::decode(&mut input)
+                .expect("decodes")
+                .status
+                .is_ok()
+        );
+        assert!(LeaveNetworkResponse::decode(&mut Reader::new(&[0x00], V14)).is_err());
+    }
+
+    #[test]
+    fn set_value_is_length_prefixed() {
+        let command = SetValue {
+            value_id: ValueId::NWK_FRAME_COUNTER,
+            value: 0x0102_0304_u32.to_le_bytes().to_vec(),
+        };
+        assert_eq!(encoded(&command, V13), vec![0x23, 4, 4, 3, 2, 1]);
+        let mut narrow = Reader::new(&[0x70], V13);
+        let response = SetValueResponse::decode(&mut narrow).expect("decodes");
+        assert_eq!(response.status, SlStatus(0x70));
+        let mut wide = Reader::new(&[0, 0, 0, 0], V14);
+        assert!(
+            SetValueResponse::decode(&mut wide)
+                .expect("decodes")
+                .status
+                .is_ok()
+        );
+        assert!(SetValueResponse::decode(&mut Reader::new(&[], V13)).is_err());
+    }
+
+    #[test]
+    fn concentrator_and_route_discovery_encode_like_herdsman() {
+        assert_eq!(encoded(&ClearKeyTable, V14), Vec::<u8>::new());
+        let concentrator = SetConcentrator {
+            on: true,
+            concentrator_type: ConcentratorType::HIGH_RAM,
+            min_time: 5,
+            max_time: 60,
+            route_error_threshold: 3,
+            delivery_failure_threshold: 1,
+            max_hops: 0,
+        };
+        assert_eq!(
+            encoded(&concentrator, V13),
+            vec![1, 0xf9, 0xff, 5, 0, 60, 0, 3, 1, 0]
+        );
+        let discovery = SetSourceRouteDiscoveryMode {
+            mode: SourceRouteDiscoveryMode::RESCHEDULE,
+        };
+        assert_eq!(encoded(&discovery, V14), vec![2]);
+        let mut input = Reader::new(&[0x10, 0x27, 0, 0], V13);
+        let response = SetSourceRouteDiscoveryModeResponse::decode(&mut input).expect("decodes");
+        assert_eq!(response.remaining_time_ms, 10_000);
+        assert!(
+            SetSourceRouteDiscoveryModeResponse::decode(&mut Reader::new(&[0x10, 0x27], V13))
+                .is_err()
+        );
     }
 }
