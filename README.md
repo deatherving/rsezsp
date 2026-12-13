@@ -219,7 +219,9 @@ keep it true.
 ### Callbacks
 
 `stackStatusHandler`, `trustCenterJoinHandler`, `incomingMessageHandler` and
-`messageSentHandler`, all confirmed on hardware. A callback this build does not
+`messageSentHandler`, all confirmed on hardware. `gpepIncomingMessageHandler`
+(`0x00c5`, a Green Power device's frame) is decoded from `zigbee-herdsman`'s
+layout and not yet confirmed on hardware. A callback this build does not
 decode is carried through as `Callback::Unknown` with its bytes intact rather
 than guessed at.
 
@@ -359,7 +361,8 @@ blocking syscall.
 | `sendUnicast` | yes | yes | yes |
 | `sendBroadcast` | yes | yes | EZSP 19 |
 | `sendMulticast` | yes | yes | **not yet** |
-| callback decoding, all four | yes | yes | yes |
+| callback decoding, the first four | yes | yes | yes |
+| `gpepIncomingMessageHandler` | yes | yes | **not yet** |
 | device join, commissioning | yes | — | yes |
 | a command reaching a device | yes | — | yes |
 | network parameters, key export | yes | yes | yes |

@@ -55,6 +55,13 @@ known. The same code has since run a production network on `EmberZNet` 9.1.1
 - `setMulticastTableEntry` (`0x0064`), so the NCP delivers a group's frames
   to an endpoint (`zigbee-herdsman` registers the Green Power group `0x0b84`
   on endpoint 242 this way). **Hardware-confirmed** on EZSP 19.
+- `Callback::GpepIncomingMessage` for `gpepIncomingMessageHandler` (`0x00c5`),
+  a Green Power device's frame received by the NCP's Green Power endpoint,
+  with `GpAddress` (by source ID or IEEE address). From EZSP 16
+  (`ProtocolVersion::GP_PACKET_INFO`, `has_gp_packet_info`) the frame ends with
+  the packet information and `last_hop_lqi` is read from it; before, it is the
+  GPD link byte, as in `zigbee-herdsman`. **Not yet verified on hardware**;
+  the callback fuzz target covers it.
 
 ### Changed
 

@@ -97,6 +97,8 @@ impl FrameId {
     pub const INCOMING_MESSAGE_HANDLER: Self = Self(0x0045);
     /// `trustCenterJoinHandler` callback.
     pub const TRUST_CENTER_JOIN_HANDLER: Self = Self(0x0024);
+    /// `gpepIncomingMessageHandler` callback.
+    pub const GPEP_INCOMING_MESSAGE_HANDLER: Self = Self(0x00c5);
 
     /// Whether this id fits the legacy header's single byte.
     pub const fn fits_legacy(self) -> bool {
@@ -142,6 +144,7 @@ impl FrameId {
             Self::MESSAGE_SENT_HANDLER => "messageSentHandler",
             Self::INCOMING_MESSAGE_HANDLER => "incomingMessageHandler",
             Self::TRUST_CENTER_JOIN_HANDLER => "trustCenterJoinHandler",
+            Self::GPEP_INCOMING_MESSAGE_HANDLER => "gpepIncomingMessageHandler",
             _ => return None,
         })
     }
